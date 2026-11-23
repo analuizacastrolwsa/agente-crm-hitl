@@ -21,14 +21,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.METABASE_BASE_URL }}/api/dataset",
+        "url": "https://datalake-metabase-production.tray.net.br/api/dataset",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "x-api-key",
-              "value": "={{ $env.METABASE_API_KEY }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -45,7 +43,13 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.3,
       "position": [-560, 280],
-      "notes": "SQL replicado de agente-cs-tray/datalake/tabela_gatilhos.sql — se a query mudar lá, atualizar aqui também. Roda no database_id 5 (gold); o JOIN com partner_store_production.customer (telefone) funciona porque é o mesmo servidor MySQL, só schema diferente."
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUBSTITUIR_PELO_ID_DA_CREDENCIAL",
+          "name": "Header Auth - Metabase Datalake"
+        }
+      },
+      "notes": "SQL replicado de agente-cs-tray/datalake/tabela_gatilhos.sql — se a query mudar lá, atualizar aqui também. Roda no database_id 5 (gold); o JOIN com partner_store_production.customer (telefone) funciona porque é o mesmo servidor MySQL, só schema diferente. Credencial 'Header Auth - Metabase Datalake': Name = x-api-key, Value = a API key do Metabase."
     },
     {
       "parameters": {
@@ -112,15 +116,8 @@
       "parameters": {
         "method": "POST",
         "url": "SUBSTITUIR_PELA_URL_DA_API_DO_WHATSAPP",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.WHATSAPP_API_TOKEN }}"
-            }
-          ]
-        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ to: $('Code - Transforma Linhas Em Itens').item.json.telefone, template: $('Code - Transforma Linhas Em Itens').item.json.gatilho, loja_id: $('Code - Transforma Linhas Em Itens').item.json.store_id }) }}",
@@ -131,7 +128,13 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.3,
       "position": [400, 320],
-      "notes": "TODO: ainda nao decidimos a API exata (Meta Cloud API, numero dedicado) nem os templates aprovados por gatilho. Node placeholder ate essa decisao ser fechada. O telefone ja vem resolvido e normalizado desde o Code node."
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUBSTITUIR_PELO_ID_DA_CREDENCIAL",
+          "name": "Header Auth - WhatsApp"
+        }
+      },
+      "notes": "TODO: ainda nao decidimos a API exata (Meta Cloud API, numero dedicado) nem os templates aprovados por gatilho. Node placeholder ate essa decisao ser fechada. O telefone ja vem resolvido e normalizado desde o Code node. Credencial 'Header Auth - WhatsApp': Name = Authorization, Value = 'Bearer <token>'."
     },
     {
       "parameters": {

@@ -1,0 +1,237 @@
+{
+  "name": "[AGENTE CS] Polling de Gatilhos do Datalake",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "a1000001-0000-4000-8000-000000000001",
+      "name": "Schedule - A Cada 5 Minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-800, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.METABASE_BASE_URL }}/api/dataset",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.METABASE_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ database: 5, type: 'native', native: { query: `SELECT\n    s.store_id,\n    s.name                                  AS cliente,\n    s.title                                 AS loja,\n    s.email,\n    c.phone                                 AS telefone,\n\n    s.created_at                            AS criado_em,\n    s.activation_date                       AS ativado_em,\n    s.released_at                           AS inaugurado_em,\n\n    (s.total_products > 0)                  AS tem_produto,\n    (s.vindi_verified = 1)                  AS pagamento_verificado,\n    (s.total_domains > 0)                   AS tem_dominio,\n\n    DATEDIFF(NOW(), s.created_at)           AS dias_desde_criacao,\n    DATEDIFF(NOW(), s.released_at)          AS dias_desde_inauguracao,\n    g.primeira_venda_em,\n    g.ultima_venda_em,\n    DATEDIFF(NOW(), g.ultima_venda_em)      AS dias_sem_venda,\n    g.gmv_mes_atual,\n    g.gmv_90d,\n    (COALESCE(g.total_pedidos_vida, 0) > 0) AS ja_vendeu,\n\n    CASE\n        WHEN s.cancellation_date IS NULL AND TIMESTAMPDIFF(MINUTE, s.created_at, NOW()) <= 30\n            THEN '1.1_boas_vindas'\n        WHEN s.cancellation_date IS NULL AND s.total_products = 0 AND DATEDIFF(NOW(), s.created_at) = 3\n            THEN '2.1_produto_d3'\n        WHEN s.cancellation_date IS NULL AND s.total_products = 0 AND DATEDIFF(NOW(), s.created_at) = 6\n            THEN '2.1_produto_d6'\n        WHEN s.cancellation_date IS NULL AND s.vindi_verified = 0 AND DATEDIFF(NOW(), s.created_at) = 2\n            THEN '2.3_pagamento_d2'\n        WHEN s.cancellation_date IS NULL AND s.vindi_verified = 0 AND DATEDIFF(NOW(), s.created_at) = 5\n            THEN '2.3_pagamento_d5'\n        WHEN s.cancellation_date IS NULL AND s.total_products > 0 AND s.vindi_verified = 1\n            THEN '2.4_config_completa'\n        WHEN s.cancellation_date IS NULL AND (s.total_products = 0 OR s.vindi_verified = 0) AND DATEDIFF(NOW(), s.created_at) = 14\n            THEN '2.5_sem_avanco'\n        WHEN s.cancellation_date IS NULL AND s.released_at IS NOT NULL AND DATEDIFF(NOW(), s.released_at) = 0\n            THEN '4.1_inauguracao'\n        WHEN s.cancellation_date IS NULL AND g.primeira_venda_em IS NOT NULL AND DATEDIFF(NOW(), g.primeira_venda_em) = 0\n            THEN '5.1_primeira_venda'\n        WHEN s.cancellation_date IS NULL AND g.primeira_venda_em IS NOT NULL AND DATEDIFF(NOW(), g.primeira_venda_em) = 3\n            THEN '5.2_como_vender_mais'\n        WHEN s.cancellation_date IS NULL AND g.ultima_venda_em IS NOT NULL AND DATEDIFF(NOW(), g.ultima_venda_em) = 7\n            THEN '5.3_sem_venda_d7'\n        WHEN s.cancellation_date IS NULL AND g.ultima_venda_em IS NOT NULL AND DATEDIFF(NOW(), g.ultima_venda_em) = 15\n            THEN '5.4_sem_venda_d15'\n        WHEN s.cancellation_date IS NULL AND g.ultima_venda_em IS NOT NULL AND DATEDIFF(NOW(), g.ultima_venda_em) = 30\n            THEN '5.5_sem_venda_d30'\n        WHEN s.cancellation_date IS NULL AND COALESCE(g.total_pedidos_vida, 0) > 0 AND DATEDIFF(NOW(), g.ultima_venda_em) = 14\n            THEN '7.1_parada_d14'\n        WHEN s.cancellation_date IS NULL AND COALESCE(g.total_pedidos_vida, 0) > 0 AND DATEDIFF(NOW(), g.ultima_venda_em) = 45\n            THEN '7.1_parada_d45'\n        WHEN s.cancellation_date IS NULL AND g.gmv_mes_atual > 0 AND g.gmv_90d > 0 AND g.gmv_mes_atual < (g.gmv_90d / 3) * 0.5\n            THEN '7.2_queda'\n        WHEN s.cancellation_date IS NOT NULL AND DATEDIFF(NOW(), s.cancellation_date) = 0\n            THEN '7.3_cancelamento'\n        ELSE NULL\n    END AS gatilho\n\nFROM gold.stores s\nLEFT JOIN (\n    SELECT\n        store_id,\n        MIN(created_at) AS primeira_venda_em,\n        MAX(created_at) AS ultima_venda_em,\n        COUNT(*) AS total_pedidos_vida,\n        SUM(CASE WHEN created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') THEN gmv ELSE 0 END) AS gmv_mes_atual,\n        SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 90 DAY) THEN gmv ELSE 0 END) AS gmv_90d\n    FROM gold.orders\n    WHERE is_outlier = 0 AND first_payment_at IS NOT NULL\n    GROUP BY store_id\n) g ON g.store_id = s.store_id\nLEFT JOIN (\n    SELECT\n        store_id,\n        phone,\n        ROW_NUMBER() OVER (PARTITION BY store_id ORDER BY updated_at DESC, id DESC) AS rn\n    FROM partner_store_production.customer\n    WHERE phone IS NOT NULL AND phone != ''\n) c ON c.store_id = s.store_id AND c.rn = 1\n\nHAVING gatilho IS NOT NULL\nORDER BY s.store_id DESC` } }) }}",
+        "options": {}
+      },
+      "id": "a1000002-0000-4000-8000-000000000002",
+      "name": "Metabase - Consulta Gatilhos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [-560, 280],
+      "notes": "SQL replicado de agente-cs-tray/datalake/tabela_gatilhos.sql — se a query mudar lá, atualizar aqui também. Roda no database_id 5 (gold); o JOIN com partner_store_production.customer (telefone) funciona porque é o mesmo servidor MySQL, só schema diferente."
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json.data;\nconst cols = data.cols.map(c => c.name);\nconst rows = data.rows;\n\n// Mesma lógica de normalização do node \"Normaliza Telefone\" do fluxo1-hubspot-para-whatsapp.json.\nfunction normalizaTelefone(raw) {\n  let d = String(raw ?? '').replace(/\\D/g, '').replace(/^0+/, '');\n  if (!d) return null;\n  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);\n  if (d.length === 10) {\n    const local = d.slice(2);\n    if (!/^[6-9]/.test(local)) return null; // provavelmente fixo, não dá pra mandar WhatsApp\n    d = d.slice(0, 2) + '9' + local;\n  }\n  if (d.length !== 11) return null;\n  if (d[2] !== '9') return null;\n  if (!/^[1-9][1-9]/.test(d)) return null;\n  return '+55' + d;\n}\n\nconst resultado = [];\nfor (const row of rows) {\n  const obj = {};\n  cols.forEach((nome, i) => { obj[nome] = row[i]; });\n\n  const telefone = normalizaTelefone(obj.telefone);\n  if (!telefone) continue; // sem telefone válido cadastrado, não dá pra disparar\n\n  resultado.push({ json: { ...obj, telefone } });\n}\n\nreturn resultado;"
+      },
+      "id": "a1000003-0000-4000-8000-000000000003",
+      "name": "Code - Transforma Linhas Em Itens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-320, 400],
+      "notes": "Cada linha do resultado vira um item, com o telefone já normalizado. Lojas sem telefone válido são descartadas aqui (não tem como disparar)."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*) AS total FROM gatilhos_notificados WHERE loja_id = '{{ $json.store_id }}' AND gatilho = '{{ $json.gatilho }}'",
+        "options": {}
+      },
+      "id": "a1000004-0000-4000-8000-000000000004",
+      "name": "Postgres - Verifica Se Ja Notificado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [-80, 400],
+      "credentials": {
+        "postgres": {
+          "id": "SUBSTITUIR_PELO_ID_DA_CREDENCIAL",
+          "name": "Postgres agente-cs-tray"
+        }
+      },
+      "notes": "Tabela de controle: agente-cs-tray/datalake/schema_gatilhos_notificados.sql"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "poll-if-cond-01",
+              "leftValue": "={{ $json.total }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000005-0000-4000-8000-000000000005",
+      "name": "IF - Ainda Nao Notificado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [160, 400],
+      "notes": "total = 0 -> ainda nao notificado, segue pro disparo. total > 0 -> ja notificado, encerra sem fazer nada."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "SUBSTITUIR_PELA_URL_DA_API_DO_WHATSAPP",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('Code - Transforma Linhas Em Itens').item.json.telefone, template: $('Code - Transforma Linhas Em Itens').item.json.gatilho, loja_id: $('Code - Transforma Linhas Em Itens').item.json.store_id }) }}",
+        "options": {}
+      },
+      "id": "a1000006-0000-4000-8000-000000000006",
+      "name": "HTTP - Dispara Template WhatsApp (TODO)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [400, 320],
+      "notes": "TODO: ainda nao decidimos a API exata (Meta Cloud API, numero dedicado) nem os templates aprovados por gatilho. Node placeholder ate essa decisao ser fechada. O telefone ja vem resolvido e normalizado desde o Code node."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO gatilhos_notificados (loja_id, gatilho) VALUES ('{{ $('Code - Transforma Linhas Em Itens').item.json.store_id }}', '{{ $('Code - Transforma Linhas Em Itens').item.json.gatilho }}') ON CONFLICT (loja_id, gatilho) DO NOTHING",
+        "options": {}
+      },
+      "id": "a1000007-0000-4000-8000-000000000007",
+      "name": "Postgres - Marca Como Notificado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [640, 320],
+      "credentials": {
+        "postgres": {
+          "id": "SUBSTITUIR_PELO_ID_DA_CREDENCIAL",
+          "name": "Postgres agente-cs-tray"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule - A Cada 5 Minutos": {
+      "main": [
+        [
+          {
+            "node": "Metabase - Consulta Gatilhos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metabase - Consulta Gatilhos": {
+      "main": [
+        [
+          {
+            "node": "Code - Transforma Linhas Em Itens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Transforma Linhas Em Itens": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Verifica Se Ja Notificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Verifica Se Ja Notificado": {
+      "main": [
+        [
+          {
+            "node": "IF - Ainda Nao Notificado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Ainda Nao Notificado?": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Dispara Template WhatsApp (TODO)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "HTTP - Dispara Template WhatsApp (TODO)": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Marca Como Notificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "b1000000-0000-4000-8000-000000000002",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "placeholder"
+  },
+  "id": "placeholder-polling-gatilhos",
+  "tags": []
+}

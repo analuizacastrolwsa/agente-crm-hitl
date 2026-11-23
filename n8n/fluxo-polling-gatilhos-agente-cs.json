@@ -136,7 +136,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO gatilhos_notificados (loja_id, gatilho) VALUES ('{{ $('Code - Transforma Linhas Em Itens').item.json.store_id }}', '{{ $('Code - Transforma Linhas Em Itens').item.json.gatilho }}') ON CONFLICT (loja_id, gatilho) DO NOTHING",
+        "query": "INSERT INTO gatilhos_notificados (loja_id, gatilho, telefone) VALUES ('{{ $('Code - Transforma Linhas Em Itens').item.json.store_id }}', '{{ $('Code - Transforma Linhas Em Itens').item.json.gatilho }}', '{{ $('Code - Transforma Linhas Em Itens').item.json.telefone }}') ON CONFLICT (loja_id, gatilho) DO NOTHING",
         "options": {}
       },
       "id": "a1000007-0000-4000-8000-000000000007",

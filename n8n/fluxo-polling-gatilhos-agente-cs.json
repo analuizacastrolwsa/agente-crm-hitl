@@ -72,6 +72,18 @@
     },
     {
       "parameters": {
+        "mode": "append",
+        "options": {}
+      },
+      "id": "a1000009-0000-4000-8000-000000000009",
+      "name": "Merge - Espera Os Dois Ramos",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [-440, 400],
+      "notes": "Sem isso, o Code node podia disparar antes do Postgres terminar (dois ramos paralelos sem sincronização) e dar erro \"Node ... hasn't been executed\" ao tentar referenciar $('Postgres - Busca Ja Notificados'). O Merge força o n8n a esperar os dois inputs antes de seguir. O conteúdo combinado em si não é usado — o Code busca os dois nodes originais por nome."
+    },
+    {
+      "parameters": {
         "jsCode": "const data = $('Metabase - Consulta Gatilhos').first().json.data;\nconst cols = data.cols.map(c => c.name);\nconst rows = data.rows;\n\n// Mesma lógica de normalização do node \"Normaliza Telefone\" do fluxo1-hubspot-para-whatsapp.json.\nfunction normalizaTelefone(raw) {\n  let d = String(raw ?? '').replace(/\\D/g, '').replace(/^0+/, '');\n  if (!d) return null;\n  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);\n  if (d.length === 10) {\n    const local = d.slice(2);\n    if (!/^[6-9]/.test(local)) return null; // provavelmente fixo, não dá pra mandar WhatsApp\n    d = d.slice(0, 2) + '9' + local;\n  }\n  if (d.length !== 11) return null;\n  if (d[2] !== '9') return null;\n  if (!/^[1-9][1-9]/.test(d)) return null;\n  return '+55' + d;\n}\n\n// Carrega o controle de notificados já enviados (uma consulta só, feita em paralelo)\n// e monta um Set pra filtrar em memória, sem bater no banco por item.\nconst jaNotificados = $('Postgres - Busca Ja Notificados').all();\nconst notificadosSet = new Set(\n  jaNotificados.map((item) => `${item.json.loja_id}|${item.json.gatilho}`)\n);\n\nconst resultado = [];\nfor (const row of rows) {\n  const obj = {};\n  cols.forEach((nome, i) => { obj[nome] = row[i]; });\n\n  const chave = `${obj.store_id}|${obj.gatilho}`;\n  if (notificadosSet.has(chave)) continue; // já notificado antes, pula\n\n  const telefone = normalizaTelefone(obj.telefone);\n  if (!telefone) continue; // sem telefone válido cadastrado, não dá pra disparar\n\n  resultado.push({ json: { ...obj, telefone } });\n}\n\nreturn resultado;"
       },
       "id": "a1000003-0000-4000-8000-000000000003",
@@ -146,7 +158,7 @@
       "main": [
         [
           {
-            "node": "Code - Transforma Linhas Em Itens",
+            "node": "Merge - Espera Os Dois Ramos",
             "type": "main",
             "index": 0
           }
@@ -154,6 +166,17 @@
       ]
     },
     "Postgres - Busca Ja Notificados": {
+      "main": [
+        [
+          {
+            "node": "Merge - Espera Os Dois Ramos",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge - Espera Os Dois Ramos": {
       "main": [
         [
           {

@@ -72,7 +72,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const data = $input.first().json.data;\nconst cols = data.cols.map(c => c.name);\nconst rows = data.rows;\n\n// Mesma lógica de normalização do node \"Normaliza Telefone\" do fluxo1-hubspot-para-whatsapp.json.\nfunction normalizaTelefone(raw) {\n  let d = String(raw ?? '').replace(/\\D/g, '').replace(/^0+/, '');\n  if (!d) return null;\n  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);\n  if (d.length === 10) {\n    const local = d.slice(2);\n    if (!/^[6-9]/.test(local)) return null; // provavelmente fixo, não dá pra mandar WhatsApp\n    d = d.slice(0, 2) + '9' + local;\n  }\n  if (d.length !== 11) return null;\n  if (d[2] !== '9') return null;\n  if (!/^[1-9][1-9]/.test(d)) return null;\n  return '+55' + d;\n}\n\n// Carrega o controle de notificados já enviados (uma consulta só, feita em paralelo)\n// e monta um Set pra filtrar em memória, sem bater no banco por item.\nconst jaNotificados = $('Postgres - Busca Ja Notificados').all();\nconst notificadosSet = new Set(\n  jaNotificados.map((item) => `${item.json.loja_id}|${item.json.gatilho}`)\n);\n\nconst resultado = [];\nfor (const row of rows) {\n  const obj = {};\n  cols.forEach((nome, i) => { obj[nome] = row[i]; });\n\n  const chave = `${obj.store_id}|${obj.gatilho}`;\n  if (notificadosSet.has(chave)) continue; // já notificado antes, pula\n\n  const telefone = normalizaTelefone(obj.telefone);\n  if (!telefone) continue; // sem telefone válido cadastrado, não dá pra disparar\n\n  resultado.push({ json: { ...obj, telefone } });\n}\n\nreturn resultado;"
+        "jsCode": "const data = $('Metabase - Consulta Gatilhos').first().json.data;\nconst cols = data.cols.map(c => c.name);\nconst rows = data.rows;\n\n// Mesma lógica de normalização do node \"Normaliza Telefone\" do fluxo1-hubspot-para-whatsapp.json.\nfunction normalizaTelefone(raw) {\n  let d = String(raw ?? '').replace(/\\D/g, '').replace(/^0+/, '');\n  if (!d) return null;\n  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);\n  if (d.length === 10) {\n    const local = d.slice(2);\n    if (!/^[6-9]/.test(local)) return null; // provavelmente fixo, não dá pra mandar WhatsApp\n    d = d.slice(0, 2) + '9' + local;\n  }\n  if (d.length !== 11) return null;\n  if (d[2] !== '9') return null;\n  if (!/^[1-9][1-9]/.test(d)) return null;\n  return '+55' + d;\n}\n\n// Carrega o controle de notificados já enviados (uma consulta só, feita em paralelo)\n// e monta um Set pra filtrar em memória, sem bater no banco por item.\nconst jaNotificados = $('Postgres - Busca Ja Notificados').all();\nconst notificadosSet = new Set(\n  jaNotificados.map((item) => `${item.json.loja_id}|${item.json.gatilho}`)\n);\n\nconst resultado = [];\nfor (const row of rows) {\n  const obj = {};\n  cols.forEach((nome, i) => { obj[nome] = row[i]; });\n\n  const chave = `${obj.store_id}|${obj.gatilho}`;\n  if (notificadosSet.has(chave)) continue; // já notificado antes, pula\n\n  const telefone = normalizaTelefone(obj.telefone);\n  if (!telefone) continue; // sem telefone válido cadastrado, não dá pra disparar\n\n  resultado.push({ json: { ...obj, telefone } });\n}\n\nreturn resultado;"
       },
       "id": "a1000003-0000-4000-8000-000000000003",
       "name": "Code - Transforma Linhas Em Itens",
@@ -155,7 +155,13 @@
     },
     "Postgres - Busca Ja Notificados": {
       "main": [
-        []
+        [
+          {
+            "node": "Code - Transforma Linhas Em Itens",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Code - Transforma Linhas Em Itens": {

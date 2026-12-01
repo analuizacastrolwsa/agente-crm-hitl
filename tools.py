@@ -383,6 +383,108 @@ def sugerir_acoes_corretivas(acoes: list[dict]) -> dict:
     return {"ok": True, "ts": data.get("ts"), "acoes_sugeridas": len(acoes)}
 
 
+# ---------------------------------------------------------------------------
+# 9. verificar_gargalos_pipeline  (Gargalos Inside Sales — G4/G5/G6/G7)
+# ---------------------------------------------------------------------------
+
+# IDs dos estágios monitorados (Pipeline de Vendas - Inside Sales, id="default")
+_STAGE_MQL_INSIDE         = "166816879"   # G4 — Entrada (MQL)
+_STAGE_TENTATIVA_INSIDE   = "72704643"    # G5 — Tentativa de Contato
+_STAGE_SQL_INSIDE         = "qualifiedtobuy"  # G6 — Pré Venda (SQL)
+_STAGE_NEGOCIACAO_INSIDE  = "presentationscheduled"  # G7 — Negociação (Diagnóstico)
+_PIPELINE_INSIDE          = "default"
+
+_GARGALO_STAGES = {
+    "G4_mql_entrada":        _STAGE_MQL_INSIDE,
+    "G5_tentativa_contato":  _STAGE_TENTATIVA_INSIDE,
+    "G6_pre_venda_sql":      _STAGE_SQL_INSIDE,
+    "G7_negociacao":         _STAGE_NEGOCIACAO_INSIDE,
+}
+
+_GARGALO_LABELS = {
+    "G4_mql_entrada":       "Entrada MQL (Inside Sales)",
+    "G5_tentativa_contato": "Tentativa de Contato (Inside Sales)",
+    "G6_pre_venda_sql":     "Pré Venda SQL (Inside Sales)",
+    "G7_negociacao":        "Negociação / Diagnóstico (Inside Sales)",
+}
+
+
+@tool
+def verificar_gargalos_pipeline() -> dict:
+    """
+    Verifica os 4 gargalos mapeados no Pipeline de Vendas - Inside Sales:
+      G4 — Entrada MQL: deals sem atividade há 14+ dias
+      G5 — Tentativa de Contato: deals sem atividade 14+ dias e/ou closedate vencida
+      G6 — Pré Venda (SQL): deals sem atividade 14+ dias e/ou closedate vencida
+      G7 — Negociação (Diagnóstico): deals com closedate vencida
+
+    Retorna contagens por gargalo para compor o relatório HITL.
+    """
+    agora = datetime.now(timezone.utc)
+    limite_atividade = (agora - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    hoje_ms = str(int(agora.timestamp() * 1000))
+
+    resultado: dict[str, dict] = {}
+
+    for gargalo_key, stage_id in _GARGALO_STAGES.items():
+        label = _GARGALO_LABELS[gargalo_key]
+
+        # Base: deals abertos neste estágio do pipeline Inside Sales
+        filtros_base = [
+            {"propertyName": "pipeline",    "operator": "EQ", "value": _PIPELINE_INSIDE},
+            {"propertyName": "dealstage",   "operator": "EQ", "value": stage_id},
+            {"propertyName": "hs_is_closed","operator": "EQ", "value": "false"},
+        ]
+
+        # Total no estágio
+        payload_total = {
+            "filterGroups": [{"filters": filtros_base}],
+            "properties": ["dealname"],
+            "limit": 1,
+        }
+        resp_total = _hubspot_post("/crm/v3/objects/deals/search", payload_total)
+        total = resp_total.get("total", 0)
+
+        # Sem atividade há 14+ dias (G4, G5, G6)
+        sem_atividade = 0
+        if gargalo_key != "G7_negociacao":
+            payload_sem_ativ = {
+                "filterGroups": [{"filters": filtros_base + [
+                    {"propertyName": "notes_last_updated",
+                     "operator": "LT",
+                     "value": limite_atividade},
+                ]}],
+                "properties": ["dealname"],
+                "limit": 1,
+            }
+            resp_sa = _hubspot_post("/crm/v3/objects/deals/search", payload_sem_ativ)
+            sem_atividade = resp_sa.get("total", 0)
+
+        # Closedate vencida (G5, G6, G7)
+        closedate_vencida = 0
+        if gargalo_key != "G4_mql_entrada":
+            payload_vencidos = {
+                "filterGroups": [{"filters": filtros_base + [
+                    {"propertyName": "closedate",
+                     "operator": "LT",
+                     "value": hoje_ms},
+                ]}],
+                "properties": ["dealname"],
+                "limit": 1,
+            }
+            resp_v = _hubspot_post("/crm/v3/objects/deals/search", payload_vencidos)
+            closedate_vencida = resp_v.get("total", 0)
+
+        resultado[gargalo_key] = {
+            "label": label,
+            "total_no_estagio": total,
+            "sem_atividade_14d": sem_atividade,
+            "closedate_vencida": closedate_vencida,
+        }
+
+    return {"gargalos": resultado}
+
+
 # Exporta lista de tools para o agente
 ALL_TOOLS = [
     buscar_deals_abertos,
@@ -393,4 +495,5 @@ ALL_TOOLS = [
     solicitar_analise_workflow,
     calcular_metricas_pipeline,
     sugerir_acoes_corretivas,
+    verificar_gargalos_pipeline,
 ]
